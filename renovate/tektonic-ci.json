@@ -15,17 +15,21 @@
   "automergeType": "pr",
   "platformAutomerge": true,
   "lockFileMaintenance": {
+    "description": "Lock file maintenance has no release timestamp, so under the default minimumReleaseAgeBehaviour (timestamp-required) the global minimumReleaseAge held renovate/stability-days pending for good and the PR never automerged (#108, #115 and #129 all waited on a human). timestamp-optional lets it through; the transitive updates it pulls in are then not age-gated.",
     "enabled": true,
     "automerge": true,
-    "schedule": ["* 0-11 * * 1"]
+    "schedule": ["* 0-11 * * 1"],
+    "minimumReleaseAgeBehaviour": "timestamp-optional"
   },
   "postUpgradeTasks": {
     "description": [
       ".tekton/ is synthesized from TypeScript (image pins, and the @tektonic-ci/core that runs synth), so a bump can change it; without this the manifests are left behind and check-manifests fails the PR, correctly. This runs the generator on the branch after the bump, so the PR carries both sides.",
       "Runs on every branch: fileFilters means a branch whose synthesis is byte-identical commits nothing, and a dependency that does move the output is caught rather than assumed not to exist.",
       "executionMode 'branch' runs the generator once over the final set of pins, not once per upgrade in a group.",
-      "Needs the self-hosted Renovate's global allowedCommands to admit '^npm ci' and '^npm run synth', or the tasks are skipped silently. check-manifests in self-CI stays the backstop."
+      "Needs the self-hosted Renovate's global allowedCommands to admit '^npm ci' and '^npm run synth', or the tasks are skipped silently. check-manifests in self-CI stays the backstop.",
+      "installTools puts node and npm on PATH whatever manager produced the branch. Without it only a branch with an npm update (whose manager installs node first) could run the tasks; the all-custom.regex ci-images branch failed with 'spawn npm ENOENT' (#127)."
     ],
+    "installTools": { "node": {} },
     "commands": ["npm ci --ignore-scripts", "npm run synth"],
     "fileFilters": [".tekton/**"],
     "executionMode": "branch"
@@ -69,13 +73,15 @@
     {
       "description": [
         "One PR for every CI image pin (the custom regex managers in each repo), not one per image. A re-synth rewrites whichever task manifests use the image, so separate image PRs conflict with each other the moment one merges. Grouped, the generator runs once over the final set of pins.",
-        "separateMajorMinor is off for the same reason: the images all come from the same apko-cicd repo, and a split major PR would be a second branch racing the minor one over the same generated files. So a group that holds a major is not automerged (next rule)."
+        "separateMajorMinor is off for the same reason: the images all come from the same apko-cicd repo, and a split major PR would be a second branch racing the minor one over the same generated files. So a group that holds a major is not automerged (next rule).",
+        "timestamp-optional because the docker datasource only reports release timestamps for Docker Hub: under timestamp-required no ghcr.io tag ever met minimumReleaseAge, and with internalChecksFilter strict the branch stayed pending for good, with no rebase, no newer version and no automerge (#127)."
       ],
       "matchManagers": ["custom.regex"],
       "matchDatasources": ["docker"],
       "groupName": "ci images",
       "groupSlug": "ci-images",
-      "separateMajorMinor": false
+      "separateMajorMinor": false,
+      "minimumReleaseAgeBehaviour": "timestamp-optional"
     },
     {
       "description": "Non-major image bumps merge on green CI: the full PR pipeline runs on the new images, and check-manifests catches a synth that did not follow.",
